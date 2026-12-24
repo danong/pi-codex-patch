@@ -55,3 +55,18 @@ test("rejects traversal and a symlink to an outside directory", async (t) => {
   }
   assert.equal(await readFile(join(outside, "target"), "utf8"), "original\n");
 });
+
+test("rejects invalid UTF-8 before writing and preserves a valid BOM", async (t) => {
+  const cwd = await fixture(t);
+  const original = Buffer.concat([Buffer.from("before\n"), Buffer.from([0xff, 0x0a])]);
+  const target = join(cwd, "target");
+  await writeFile(target, original);
+  const update = ["*** Update File: target", "@@", "-before", "+after"];
+  await assert.rejects(apply(cwd, "*** Add File: first", "+first", ...update), /not valid UTF-8/);
+  assert.deepEqual(await readFile(target), original);
+  await assert.rejects(readFile(join(cwd, "first")), { code: "ENOENT" });
+
+  await writeFile(target, "\uFEFFbefore\r\nkeep\r\n");
+  await apply(cwd, ...update);
+  assert.equal(await readFile(target, "utf8"), "\uFEFFafter\r\nkeep\r\n");
+});

@@ -463,7 +463,12 @@ async function readTargetFile(absolute: string, signal?: AbortSignal): Promise<s
         throw new Error(`Patch target exceeds the ${MAX_TARGET_FILE_BYTES}-byte limit: ${absolute}`);
       }
     }
-    return Buffer.concat(chunks, total).toString("utf8");
+    try {
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks, total));
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      throw new Error(`Cannot update '${absolute}': file is not valid UTF-8.`);
+    }
   } finally {
     await file.close();
   }
