@@ -1,0 +1,10 @@
+pi-codex-tools includes code and grammar behavior derived from OpenAI Codex.
+
+OpenAI Codex
+Copyright 2025 OpenAI
+
+This project includes code derived from OpenAI Codex and is distributed under the Apache License, Version 2.0. See LICENSE for the license text.
+
+Patch engine and grammar adapted from Jose Mocito (jvm)'s pi-codex-tools,
+pi-mono revision a44bff65825dfeb9458d5e412313962d738a7687.
+Local changes narrow context matching, reject ambiguity, and check workspace paths.
