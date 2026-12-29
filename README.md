@@ -1,6 +1,10 @@
 # pi-codex-patch
 
-This Pi extension lets compatible OpenAI models create, update, move, and delete files in a single Codex `apply_patch` call. You can ask for edits as usual and expand the call in Pi to review the highlighted patch.
+This extension gives compatible OpenAI models the `apply_patch` tool used by [Codex CLI](https://github.com/openai/codex) in place of Pi’s built-in `edit` and `write` tools.
+
+If OpenAI models learned to use this patch format during training, they may need fewer retries to get edits right. We haven’t tested that hypothesis against Pi’s built-in tools.
+
+Unlike the [Responses API’s `apply_patch` tool](https://developers.openai.com/api/docs/guides/tools-apply-patch), which handles one file per call, the Codex CLI format lets the model change several files in one patch. For example, it can rename a function and update its callers across files in a single call. Expand the call in Pi to review the highlighted patch.
 
 ## Install
 
