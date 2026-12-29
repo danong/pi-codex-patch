@@ -1,21 +1,48 @@
 # pi-codex-patch
 
-A Pi extension that exposes Codex’s grammar-constrained, freeform `apply_patch` tool. It activates on OpenAI Responses and Codex Responses models that advertise grammar-tool support. Automatic activation requires both built-in editing tools to be active. While the patch tool is active, Pi hides the built-in `edit` and `write` declarations. Switching to an unsupported model restores the native declarations.
+This Pi extension lets compatible OpenAI models create, update, move, and delete files in a single Codex `apply_patch` call. You can ask for edits as usual and expand the call in Pi to review the highlighted patch.
 
-## Install and use
+## Install
 
-With Pi 1.11.0, load the extension from this checkout:
+With Pi 1.11.0, run:
 
 ```sh
-pi -e ./index.ts
+pi install git:github.com/danong/pi-codex-patch
 ```
 
-For automatic loading, place `index.ts` and `apply-patch.ts` together in `~/.pi/agent/extensions/pi-codex-patch/`. Pi supplies the runtime dependencies. Select a compatible model and ask it to edit files as usual. Expand the tool call in Pi to see the highlighted patch.
+Start Pi or run `/reload` in an open session. Pi supplies the runtime dependencies.
 
-Patches are validated as a whole before writing. Updates require valid UTF-8 text. Target paths must stay inside the session workspace, including after symlink resolution. If context is ambiguous, add surrounding lines or a unique anchor. I/O failure or cancellation after writes begin can leave a partially applied patch.
+To try the extension without installing it, run `pi -e ./index.ts` from the root of this checkout instead.
 
-## Check
+## When does Pi use `apply_patch`?
 
-Use Node.js 24 and run `npm install`, `npm run check`, and `npm test`. These dependencies are for local development.
+The extension checks two conditions when you start a session or switch models:
+
+- The model uses OpenAI Responses or Codex Responses and advertises grammar-tool support (`supportsOpenAIGrammarTools: true`).
+- Both of Pi’s built-in tools, `edit` and `write`, are active.
+
+When both conditions hold, the model sees `apply_patch` instead of `edit` and `write`. Switching to an unsupported model makes the built-in tools visible again.
+
+## If a patch fails
+
+The extension validates the entire patch before writing. If validation fails, no files change.
+
+- **Ambiguous match:** Ask the model to include more surrounding lines or a unique anchor.
+- **Invalid encoding:** Files being updated must contain valid UTF-8 text.
+- **Path outside the workspace:** Targets must stay inside the session’s working directory, even after resolving symlinks.
+
+If you cancel a patch or an I/O error occurs **after writing starts**, some changes may already be on disk. Review the affected files before retrying.
+
+## Development
+
+From the repository root with Node.js 24, install the development dependencies, type-check the extension, and run the tests:
+
+```sh
+npm install
+npm run check
+npm test
+```
+
+## Credits and license
 
 The patch engine and grammar derive from [jvm’s pi-codex-tools](https://github.com/jvm/pi-mono/tree/a44bff65825dfeb9458d5e412313962d738a7687/packages/pi-codex-tools) and OpenAI Codex. See [NOTICE](NOTICE) and [LICENSE](LICENSE).
