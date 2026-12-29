@@ -1,6 +1,6 @@
 // Adapted from OpenAI Codex apply-patch grammar/parser behavior; see NOTICE.
 import { constants } from "node:fs";
-import { lstat, readlink, realpath, open, mkdir, unlink, writeFile } from "node:fs/promises";
+import { lstat, stat, readlink, realpath, open, mkdir, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, parse, join, sep } from "node:path";
 import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 
@@ -242,17 +242,18 @@ export async function applyPatch(input: string, options: ApplyPatchOptions): Pro
     for (const operation of operations) {
       throwIfAborted(options.signal);
       if (operation.kind === "add") {
-        await writeTargetFile(operation.path, operation.content, options.signal);
+        await createTargetFile(operation.path, operation.content, options.signal);
       } else if (operation.kind === "delete") {
         await unlink(operation.path);
       } else if (operation.moveTo) {
-        await writeTargetFile(operation.moveTo, operation.content, options.signal);
-        throwIfAborted(options.signal);
+        const mode = (await stat(operation.path)).mode & 0o777;
+        await createTargetFile(operation.moveTo, operation.content, options.signal, mode);
         await unlink(operation.path);
       } else {
-        await writeTargetFile(operation.path, operation.content, options.signal);
+        await writeFile(operation.path, operation.content, "utf8");
       }
     }
+    throwIfAborted(options.signal);
 
     return {
       changes: operations.map((operation) => ({
@@ -298,13 +299,14 @@ async function planOperations(
 
   for (const hunk of hunks) {
     throwIfAborted(signal);
-    const source = await getVirtualFile(hunk.path, hunk.kind !== "delete");
+    const source = await getVirtualFile(hunk.path, hunk.kind === "update");
     const sourceDisplay = displayPath(cwd, resolvePatchPath(hunk.path, cwd), hunk.path);
 
     if (hunk.kind === "add") {
       if (source.file.isDirectory || (source.file.exists && !source.file.isFile)) {
         throw new Error(`Cannot add file over non-file '${hunk.path}'.`);
       }
+      if (source.file.exists) throw new Error(`Cannot add '${hunk.path}': destination already exists.`);
       await planParents(source.absolute);
       source.file.exists = true;
       source.file.isDirectory = false;
@@ -334,11 +336,9 @@ async function planOperations(
     const original = await getVirtualContent(source.absolute, source.file);
     let destination: { absolute: string; file: VirtualFile } | undefined;
     if (hunk.moveTo) {
-      destination = await getVirtualFile(hunk.moveTo!);
+      destination = await getVirtualFile(hunk.moveTo, false);
       if (destination.absolute === source.absolute) throw new Error(`Cannot move '${hunk.path}' onto itself.`);
-      if (destination.file.isDirectory || (destination.file.exists && !destination.file.isFile)) {
-        throw new Error(`Cannot move file over non-file '${hunk.moveTo}'.`);
-      }
+      if (destination.file.exists) throw new Error(`Cannot move to '${hunk.moveTo}': destination already exists.`);
     }
 
     const content = hunk.chunks.length ? applyUpdateContent(original, hunk.chunks, hunk.path) : original;
@@ -474,13 +474,19 @@ async function readTargetFile(absolute: string, signal?: AbortSignal): Promise<s
   }
 }
 
-async function writeTargetFile(absolute: string, content: string, signal?: AbortSignal): Promise<void> {
+async function createTargetFile(absolute: string, content: string, signal?: AbortSignal, mode?: number): Promise<void> {
   throwIfAborted(signal);
   await mkdir(dirname(absolute), { recursive: true });
   throwIfAborted(signal);
-  // Match Pi write: follow symlinks and retain the mutation lock until I/O settles.
-  await writeFile(absolute, content, "utf8");
-  throwIfAborted(signal);
+  // Exclusive creation also protects against destinations appearing after preflight.
+  const file = await open(absolute, "wx", mode);
+  try {
+    await file.writeFile(content, "utf8");
+    // Creation applies umask; restore the source's permission bits on moves.
+    if (mode !== undefined) await file.chmod(mode);
+  } finally {
+    await file.close();
+  }
 }
 
 type LineEnding = "\r\n" | "\n" | "";

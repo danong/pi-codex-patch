@@ -29,8 +29,9 @@ When both conditions hold, the model sees `apply_patch` instead of `edit` and `w
 
 ## If a patch fails
 
-The extension validates the entire patch before writing. If validation fails, no files change.
+The extension validates the entire patch before writing. If validation fails, no files change. Moves preserve the source file’s read, write, and execute permissions.
 
+- **Destination already exists:** Adds and moves won’t overwrite an existing path. Ask the model to update the existing file or choose a different destination.
 - **Ambiguous match:** Ask the model to include more surrounding lines or a unique anchor.
 - **Invalid encoding:** Files being updated must contain valid UTF-8 text.
 - **Path outside the workspace:** Targets must stay inside the session’s working directory, even after resolving symlinks.

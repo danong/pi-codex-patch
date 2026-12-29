@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -23,6 +23,31 @@ test("applies add, update, move, and delete, preserving CRLF", async (t) => {
   assert.equal(await readFile(join(cwd, "new"), "utf8"), "new\n");
   assert.equal(await readFile(join(cwd, "nested/moved"), "utf8"), "after\r\nkeep\r\n");
   for (const path of ["old", "delete"]) await assert.rejects(readFile(join(cwd, path)), { code: "ENOENT" });
+});
+
+test("moves preserve executable permissions", { skip: process.platform === "win32" }, async (t) => {
+  const cwd = await fixture(t);
+  await writeFile(join(cwd, "old"), "before\n");
+  await chmod(join(cwd, "old"), 0o755);
+  await apply(cwd, "*** Update File: old", "*** Move to: new", "@@", "-before", "+after");
+  assert.equal((await stat(join(cwd, "new"))).mode & 0o777, 0o755);
+});
+
+test("add and move reject occupied destinations before any writes", async (t) => {
+  const cwd = await fixture(t);
+  await writeFile(join(cwd, "source"), "before\n");
+  await writeFile(join(cwd, "taken"), "original\n");
+  for (const target of ["taken", "first"]) {
+    for (const lines of [
+      [`*** Add File: ${target}`, "+after"],
+      ["*** Update File: source", `*** Move to: ${target}`, "@@", "-before", "+after"],
+    ]) {
+      await assert.rejects(apply(cwd, "*** Add File: first", "+first", ...lines), /already exists/);
+      await assert.rejects(readFile(join(cwd, "first")), { code: "ENOENT" });
+      assert.equal(await readFile(join(cwd, "source"), "utf8"), "before\n");
+      assert.equal(await readFile(join(cwd, "taken"), "utf8"), "original\n");
+    }
+  }
 });
 
 test("rejects invalid and ambiguous later hunks before writing", async (t) => {
