@@ -4,13 +4,7 @@ import { Type } from "typebox";
 import { applyPatch, APPLY_PATCH_GRAMMAR } from "./apply-patch.ts";
 
 const name = "apply_patch";
-const nativeEditingTools = ["edit", "write"] as const;
-
-function activeNativeEditingTools(pi: ExtensionAPI, active: readonly string[]) {
-  const tools = pi.getAllTools();
-  return nativeEditingTools.filter((name) =>
-    active.includes(name) && tools.some((tool) => tool.name === name && tool.sourceInfo?.path === `builtin:${name}`));
-}
+const nativeEditingTools = ["edit", "write"];
 
 function supportsPatch(model: ExtensionContext["model"]): boolean {
   return (model?.api === "openai-responses" || model?.api === "openai-codex-responses")
@@ -21,16 +15,13 @@ export default function extension(pi: ExtensionAPI): void {
   pi.registerTool({
     name,
     label: name,
-    description: "Create, update, move, or delete files using Codex-format patches. Send raw patch text directly, without JSON or Markdown fences.",
+    description: "The `apply_patch` tool can be used to edit files. Direct calls are FREEFORM, so do not wrap the patch in JSON. In codemode, use `tools.apply_patch({ patch })`.",
     promptGuidelines: ["Use apply_patch for file edits."],
     parameters: Type.Object({ patch: Type.String() }, { additionalProperties: false }),
     constrainedSampling: { type: "grammar", variants: { openai_lark: APPLY_PATCH_GRAMMAR } },
-    exposure: "model-only",
+    exposure: "direct",
     defaultActive: false,
     executionMode: "sequential",
-    prepareLoadout(loadout) {
-      return { hiddenDeclarations: activeNativeEditingTools(pi, loadout.declared.map((tool) => tool.name)) };
-    },
     renderCall({ patch }, theme, { expanded }) {
       const title = theme.fg("toolTitle", theme.bold(name));
       if (!expanded || typeof patch !== "string" || !patch) return new Text(title, 0, 0);
@@ -53,12 +44,18 @@ export default function extension(pi: ExtensionAPI): void {
 
   function synchronize(_event: unknown, ctx: ExtensionContext): void {
     const active = pi.getActiveTools();
-    const supported = supportsPatch(ctx.model);
-    if (!supported && active.includes(name)) {
-      pi.setActiveTools(active.filter((tool) => tool !== name));
-    } else if (supported && !active.includes(name)
-      && activeNativeEditingTools(pi, active).length === nativeEditingTools.length) {
-      pi.setActiveTools([...active, name]);
+    const tools = pi.getAllTools();
+    const native = nativeEditingTools.every((key) =>
+      tools.some((tool) => tool.name === key && tool.sourceInfo?.path === `builtin:${key}`));
+    if (supportsPatch(ctx.model)) {
+      if (!native || !nativeEditingTools.every((key) => active.includes(key))
+        || !tools.some((tool) => tool.name === name)) return;
+      pi.setActiveTools([...active.filter((key) => !nativeEditingTools.includes(key) && key !== name), name]);
+    } else if (active.includes(name)) {
+      // Pi can restore the substituted loadout on resume or reload.
+      const next = active.filter((key) => key !== name);
+      if (native && !nativeEditingTools.some((key) => active.includes(key))) next.push(...nativeEditingTools);
+      pi.setActiveTools(next);
     }
   }
 
